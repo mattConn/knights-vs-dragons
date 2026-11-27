@@ -1,9 +1,25 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Thorn &amp; Fallow — The Crimson Vale</title><link rel="stylesheet" href="style.css"></head><body>
-<header><div class="brand"><span class="crest">✦</span> Thorn &amp; Fallow</div><button id="guide">☷ &nbsp; Field guide</button></header>
-<main><div class="heading"><div><small>TACTICAL BOARD GAME</small><h1>The Crimson Vale</h1></div><button id="restart">↻ &nbsp; New game</button></div>
-<div class="layout"><section class="field"><div class="panelhead"><h2>Battlefield</h2><span class="round" id="round"></span></div><canvas id="board" tabindex="0" aria-label="Battlefield. Use arrow keys to choose a square and Enter to select or move."></canvas><div class="legend"><span><b class="red">●</b> Your land</span><span><b class="ink">●</b> Rival land</span><span><b>✦</b> Shrine</span><span><b>♧</b> Grove</span></div></section>
-<aside><section class="turn"><small id="side">● &nbsp; YOUR TURN</small><h2 id="instruction"></h2><p id="hint" aria-live="polite"></p></section>
-<section class="card"><div class="panelhead"><h2>Territory</h2><span class="meta">GOAL · 16</span></div><div class="scores"><div><i class="red">●</i> Crimson <strong id="you"></strong></div><div><i class="ink">●</i> Ash <strong id="cpu"></strong></div></div><div class="track"><i id="bar1"></i><i id="bar2"></i></div></section>
-<section class="card"><div class="panelhead"><h2>Battle dice</h2><span class="meta">D6</span></div><div class="dice"><div><canvas id="die1" width="96" height="96"></canvas><small>CRIMSON</small></div><em>vs</em><div><canvas id="die2" width="96" height="96"></canvas><small>ASH</small></div></div><p id="result" aria-live="polite">Dice roll when armies clash.</p></section>
-<section class="journal"><h2>Field notes</h2><ol id="notes"></ol></section></aside></div></main>
-<dialog id="modal"><h2 id="modalTitle"></h2><div id="body"></div><form method="dialog"><button id="close">Back to game</button><button id="confirm" hidden>Start again</button></form></dialog><script src="game.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>knights vs dragons</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="play-area">
+<header class="game-header"><h1>knights vs dragons</h1><span id="turn-label" role="status"></span></header>
+<div class="battlefield"><canvas id="landscape" aria-hidden="true"></canvas>
+<canvas id="board" tabindex="0" aria-label="Knights vs dragons. You play the army at the bottom. Dragons are red. Knights and shields are blue. Use arrow keys and Enter to select or move. Scroll or pinch to zoom and drag to pan. Press zero to fit the board."></canvas>
+<div id="end-screen" hidden><div class="end-message"><h2 id="defeat-message"></h2><p id="player-result"></p></div></div>
+</div>
+<button id="skip" type="button">skip</button>
+</main>
+<div class="sr-only" id="status" role="status"></div>
+<script src="fireball.js"></script>
+<script src="die.js"></script>
+<script src="coin.js"></script>
+<script src="terrain.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
