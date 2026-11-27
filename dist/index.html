@@ -8,17 +8,13 @@
 </head>
 <body>
 <main class="play-area">
-<header class="game-header"><h1>knights vs dragons</h1><span id="turn-label" role="status"></span></header>
+<header class="game-header"><h1>knights vs dragons</h1><span id="piece-count" role="status"></span><span id="turn-label" role="status"></span></header>
 <div class="battlefield"><canvas id="landscape" aria-hidden="true"></canvas>
-<canvas id="board" tabindex="0" aria-label="Knights vs dragons. You play the army at the bottom. Dragons are red. Knights and shields are blue. Use arrow keys and Enter to select or move. Scroll or pinch to zoom and drag to pan. Press zero to fit the board."></canvas>
+<canvas id="board" tabindex="0" aria-label="Knights vs dragons. You play the army at the bottom. Dragons are red. Knights are blue. Use arrow keys and Enter to select or move. Scroll or pinch to zoom and drag to pan. Press zero to fit the board."></canvas>
 <div id="end-screen" hidden><div class="end-message"><h2 id="defeat-message"></h2><p id="player-result"></p></div></div>
 </div>
-<button id="skip" type="button">skip</button>
 </main>
 <div class="sr-only" id="status" role="status"></div>
-<script src="fireball.js"></script>
-<script src="die.js"></script>
-<script src="coin.js"></script>
 <script src="terrain.js"></script>
 <script src="game.js"></script>
 </body>
