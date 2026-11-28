@@ -1,6 +1,6 @@
 'use strict';
 const el=id=>document.getElementById(id), board=el('board'), ctx=board.getContext('2d');
-const files='ABCDEFGHIJKLMNOP', columns=files.length, ranks=8, cells=columns*ranks;
+const files='ABCDEFGHIJKLMN', columns=files.length, ranks=8, cells=columns*ranks;
 const boardWidth=columns*100, boardHeight=ranks*100;
 // Stable lineup slots distinguish all copies of the same piece.
 const piecePalettes=[
@@ -9,25 +9,37 @@ const piecePalettes=[
 ];
 const grassTiles=makeTerrainAtlas(true,columns,ranks);
 const stoneTiles=makeTerrainAtlas(false,columns,ranks);
+const cloudTiles=makeCloudAtlas(columns,ranks);
 const landscape=createLandscape(el('landscape'),grassTiles,stoneTiles);
 const landscapeMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const paletteIndex=kind=>kind==='Dragon'?0:1;
 const armyColor=side=>reserves[side].kind==='Dragon'?'Red':'Blue';
 const orth=[[1,0],[-1,0],[0,1],[0,-1]], diag=[[1,1],[-1,1],[1,-1],[-1,-1]];
-const allDirections=[...orth,...diag];
 const address=i=>files[i%columns]+(ranks-Math.floor(i/columns));
 const pos=(x,y)=>x>=0&&x<columns&&y>=0&&y<ranks?y*columns+x:-1;
 let units,chosen,winner,focus=58,keyboard=false;
 let turn,feedback,animations,preview,aiThinkAt,endAt;
+let completedTurns=0,collapsedRings=0;
+const maxCollapsedRings=Math.min(2,Math.floor((Math.min(columns,ranks)-2)/2));
+const completedRounds=()=>Math.floor(completedTurns/2);
+const ringOf=i=>Math.min(i%columns,columns-1-i%columns,Math.floor(i/columns),ranks-1-Math.floor(i/columns));
+const playable=i=>i>=0&&i<cells&&ringOf(i)>=collapsedRings;
+const ringWarning=()=>winner===null&&collapsedRings<maxCollapsedRings&&completedRounds()%10===9;
 const unitAt=(i,pieces=units)=>pieces.find(u=>u.at===i);
+function shieldBlock(u,target){
+ if(u.kind!=='Dragon'||target?.kind!=='Knight'||!target.shield)return null;
+ const dx=Math.sign(u.at%columns-target.at%columns),dy=Math.sign(Math.floor(u.at/columns)-Math.floor(target.at/columns));
+ return target.shield[0]===dx&&target.shield[1]===dy?pos(target.at%columns+dx,Math.floor(target.at/columns)+dy):null;
+}
 function moves(u,pieces=units){
  const found=[];
- const directions=u.kind==='Dragon'?diag:allDirections;
- const limit=u.kind==='Dragon'?3:2;
+ if(!playable(u.at))return found;
+ const directions=u.kind==='Dragon'?diag:orth;
+ const limit=u.kind==='Dragon'?Infinity:2;
  for(const [dx,dy] of directions){
   for(let step=1;step<=limit;step++){
    const at=pos(u.at%columns+dx*step,Math.floor(u.at/columns)+dy*step);
-   if(at<0)break;
+   if(!playable(at))break;
    const other=unitAt(at,pieces);
    if(!other||other.side!==u.side)found.push(at);
    if(other)break;
@@ -37,57 +49,33 @@ function moves(u,pieces=units){
 }
 function afterMove(pieces,u,at){
  const other=unitAt(at,pieces);
+ const blocked=shieldBlock(u,other);
+ if(blocked!==null)return pieces.map(v=>v===u?{...u,at:blocked}:v===other?{...v,shield:null}:v);
  const next=pieces.filter(v=>v!==u&&v!==other);
  next.push({...u,at});
  return next;
 }
-function homeSquares(side){
- return Array.from({length:columns*3},(_,i)=>i+(side===0?columns*(ranks-3):0));
+function startingShield(side,at){
+ return [at%columns<columns/2?1:-1,side===0?-1:1];
 }
 function dealArmy(side,kind){
  const back=side===0?ranks-1:0,forward=side===0?-1:1;
  const at=(file,depth)=>pos(side===0?file:columns-1-file,back+forward*depth);
- const colors=piecePalettes[paletteIndex(kind)];
- const rowWidth=kind==='Knight'?colors.length:7;
+ const colors=piecePalettes[paletteIndex(kind)].slice(0,12);
+ const rowWidth=kind==='Knight'?colors.length:6;
+ const startingDepth=1;
  const firstFile=Math.floor((columns-rowWidth)/2);
- return colors.map((ink,i)=>({
-  kind,side,ink,hasRecruited:false,at:at(firstFile+i%rowWidth,Math.floor(i/rowWidth))
- }));
+ return colors.map((ink,i)=>{
+  const square=at(firstFile+i%rowWidth,startingDepth+Math.floor(i/rowWidth));
+  return {kind,side,ink,hasRecruited:false,shield:kind==='Knight'?startingShield(side,square):null,at:square};
+ });
 }
 let reserves=[],newArrivals=[];
-function earnsReinforcements(unit,to){
- const rank=unit.side===0?0:ranks-1;
- return !unit.hasRecruited && Math.floor(unit.at/columns)!==rank && Math.floor(to/columns)===rank;
-}
-function reinforcementInk(side){
- const used=new Set(units.filter(u=>u.side===side).map(u=>u.ink));
- const palette=piecePalettes[paletteIndex(reserves[side].kind)];
- for(let offset=0;;offset++){
-  for(const color of palette){
-   const value=(parseInt(color.slice(1),16)+offset*257)&0xffffff;
-   const ink='#'+value.toString(16).padStart(6,'0');
-   if(!used.has(ink))return ink;
-  }
- }
-}
-function deployReserves(){
- for(const side of [0,1]){
-  if(!reserves[side].count)continue;
-  const home=homeSquares(side),kind=reserves[side].kind;
-  while(reserves[side].count){
-   const squares=home.filter(i=>!unitAt(i));
-   if(!squares.length)break;
-   const at=squares[Math.floor(Math.random()*squares.length)];
-   const unit={at,side,kind,ink:reinforcementInk(side),hasRecruited:false};
-   units.push(unit);newArrivals.push({unit,until:performance.now()+1000});
-   reserves[side].count--;
-  }
- }
-}
 function reset(){
  el('end-screen').hidden=true;
  chosen=null;winner=null;preview=null;endAt=0;
  turn=0;aiThinkAt=0;
+ completedTurns=0;collapsedRings=0;
  feedback=[];animations=new Map();
  const crimsonDragons=Math.random()<.5;
  units=[...dealArmy(0,crimsonDragons?'Dragon':'Knight'),...dealArmy(1,crimsonDragons?'Knight':'Dragon')];
@@ -96,6 +84,25 @@ function reset(){
  log('Opening','You command the '+armyColor(0).toLowerCase()+' '+units[0].kind.toLowerCase()+'s. You move first. Each army gets one move per turn.');render();
 }
 function log(title,msg){el('status').textContent=title+(/[.!?]$/.test(title)?' ':'. ')+msg}
+function finishGame(side,title){
+ winner=side;endAt=performance.now()+850;preview=null;chosen=null;
+ const result=side==='draw'?'Draw':side===0?'You win':'You lose';
+ el('defeat-message').textContent=title;el('player-result').textContent=result;
+ log(title,result);
+}
+function shrinkBoard(){
+ if(collapsedRings>=maxCollapsedRings)return;
+ collapsedRings++;
+ const removed=units.filter(u=>!playable(u.at));
+ units=units.filter(u=>playable(u.at));
+ for(const unit of removed)animations.delete(unit);
+ preview=null;chosen=null;
+ if(!playable(focus)&&units.length)focus=units[0].at;
+ const alive=[0,1].map(side=>units.some(u=>u.side===side));
+ if(!alive[0]&&!alive[1])finishGame('draw','Both armies lost to the shrinking board');
+ else if(!alive[0]||!alive[1])finishGame(alive[0]?0:1,'The shrinking board claimed an army');
+ else log('Board shrank',removed.length+' pieces eliminated. Grey squares are out of play.');
+}
 function resolveHit(target,at,hit,now){
  feedback.push({target:hit?null:target,at,hit,start:now});
  log(hit?'Hit':'Miss',address(at));
@@ -104,31 +111,33 @@ function resolveHit(target,at,hit,now){
  animations.delete(target);
  if(chosen===target)chosen=null;
  if(!units.some(v=>v.side===target.side)){
-  winner=1-target.side;endAt=now+850;preview=null;chosen=null;
   const defeat=reserves[target.side].kind==='Knight'?'Knights destroyed!':'Dragons slayed!';
-  const result=winner===0?'You win':'You lose';
-  el('defeat-message').textContent=defeat;el('player-result').textContent=result;
-  log(defeat,result);
+  finishGame(1-target.side,defeat);
  }
 }
 function endTurn(){
  if(winner!==null)return;
+ completedTurns++;
  chosen=null;turn=1-turn;
+ if(completedTurns%20===0)shrinkBoard();
+ else if(completedTurns%20===18&&ringWarning())log('Board warning','The outer playable ring will collapse after each army takes one more turn.');
  if(turn===1)aiThinkAt=performance.now()+350;
 }
 function act(u,i){
  const now=performance.now();
  if(winner!==null||turn!==u.side||animations.size||!units.includes(u)||!moves(u).includes(i))return false;
- if(!u.side)chosen=null;
  const occupant=unitAt(i),target=occupant&&occupant.side!==u.side?occupant:null;
  const hit=!target||Math.random()<.5;
- if(target)resolveHit(target,i,hit,now);
+ const blocked=hit&&target?shieldBlock(u,target):null;
+ if(blocked!==null){
+  target.shield=null;i=blocked;
+  feedback.push({target,at:target.at,hit:true,label:'Hit',start:now});
+  log('Hit',address(target.at));
+ }else if(target)resolveHit(target,i,hit,now);
  if(hit){
-  if(earnsReinforcements(u,i)){u.hasRecruited=true;reserves[u.side].count+=2}
   const start=piecePosition(u),end=tileCenter(i);
   animations.set(u,{start,end,startTime:now,duration:landscapeMotion.matches?1:Math.min(650,175+distance(start,end)*.42)});
   u.at=i;
-  if(winner===null)deployReserves();
  }
  endTurn();
  render();return true;
@@ -139,13 +148,14 @@ function computer(){
  for(const unit of units.filter(v=>v.side===1))for(const at of moves(unit)){
   const occupant=unitAt(at),target=occupant?.side!==unit.side?occupant:null;
   const after=afterMove(units,unit,at);
-  const moved=unitAt(at,after);
+  const moved=after.find(v=>v.side===unit.side&&v.ink===unit.ink);
   const replies=after.filter(u=>u.side===0).flatMap(u=>moves(u,after));
   const risk=replies.includes(moved.at)?values[unit.kind]*.5:0;
   const attacks=moves(moved,after);
   const pressure=Math.max(0,...after.filter(u=>u.side===0&&attacks.includes(u.at)).map(u=>values[u.kind]))*.3;
   const centerDistance=Math.abs(at%columns-(columns-1)/2)+Math.abs(Math.floor(at/columns)-(ranks-1)/2);
-  const score=(earnsReinforcements(unit,at)?values[unit.kind]*1.5:0)+(target?values[target.kind]:0)+pressure-risk-centerDistance*.15+Math.random();
+  const escape=ringWarning()?(ringOf(moved.at)>collapsedRings?0:-100)+(ringOf(unit.at)===collapsedRings?20:0):0;
+  const score=escape+(target?(shieldBlock(unit,target)!==null?1:values[target.kind]):0)+pressure-risk-centerDistance*.15+Math.random();
   if(score>high){best=[unit,at];high=score}
  }
  return best;
@@ -171,8 +181,15 @@ function zoomAt(value,anchor,destination=anchor){
  render();
 }
 const center={x:boardWidth/2,y:boardHeight/2};
-// Wing, neck, horned head and curling tail share the individual dragon's ink.
-const dragonShape=new Path2D('M-3 9 C-18 20 -33 15 -34 2 C-39 25 -17 30 2 20 L0 28 L10 28 L11 19 Q22 15 21 2 L23 -4 L33 -5 L36 -12 L24 -16 L19 -25 L18 -17 L12 -21 L13 -14 Q8 -8 12 -1 Q12 5 7 6 Q8 -13 -6 -32 L-8 -19 L-27 -27 Q-16 -9 -23 1 Q-16 -5 -11 3 Q-6 0 -3 9Z');
+// Dragon-head reference redrawn as a vector silhouette, without the tongue.
+const dragonShape=new Path2D([
+ 'M96 41 C135 89 194 113 251 135 L306 158 C253 119 221 100 213 47 C242 94 296 114 336 146 L330 128 C358 146 389 163 415 189 L411 173 Q430 186 440 201 Q454 207 464 209 L489 197 L520 214 Q530 209 535 218 Q557 254 541 289 Q533 278 525 272 Q521 291 506 303 Q512 280 504 269 L493 266 Q497 291 477 312 Q483 284 474 264 L467 264 Q462 284 453 293 Q455 277 450 268 Q440 289 431 299 Q433 281 428 270 L413 293 L413 274 Q390 282 381 306 Q391 325 411 349 L406 369 L414 363 L410 386 L427 375 Q426 391 419 401 Q432 400 443 391 Q443 406 436 415 Q455 410 469 394 Q466 414 458 427 L462 425 Q448 464 415 479 Q422 464 423 454 Q393 463 367 455 Q389 450 397 432 Q371 423 343 406 Q360 407 374 401 Q338 360 291 356 C261 352 247 371 260 405 C274 436 307 453 330 482 Q362 520 367 567 L318 540 Q325 551 325 560 Q238 552 170 533 Q151 500 140 470 Q134 488 133 520 C110 479 100 443 109 388 Q85 401 67 431 C73 378 93 335 115 307 Q83 308 54 325 Q91 273 149 242 Q116 229 85 232 Q138 204 192 206 Q172 184 144 170 Q208 168 249 194 C234 169 205 155 177 137 C135 109 112 81 96 41 Z',
+ // Retain the eye, nostril and back ridge highlights.
+ 'M334 198 Q363 190 407 216 Q385 211 374 218 Q368 218 362 209 Q351 200 334 198 Z',
+ 'M486 219 Q502 222 515 233 Q500 224 486 219 Z',
+ 'M184 235 Q210 230 242 238 L223 243 L254 267 Q226 278 203 297 Q237 296 258 306 Q234 328 223 349 Q253 340 288 344 Q244 347 207 362 Q219 333 242 313 Q217 303 177 307 Q208 280 242 265 L217 246 Z'
+].join(' '));
+const dragonAccents=new Path2D('M334 198 Q363 190 407 216 Q385 211 374 218 Q368 218 362 209 Q351 200 334 198 Z M184 235 Q210 230 242 238 L223 243 L254 267 Q226 278 203 297 Q237 296 258 306 Q234 328 223 349 Q253 340 288 344 Q244 347 207 362 Q219 333 242 313 Q217 303 177 307 Q208 280 242 265 L217 246 Z');
 // Right-facing profile, drawn in the reference silhouette's coordinate space.
 const helmetShape=new Path2D([
  'M386 51 C455 39 525 73 500 142 L482 182 Q448 175 417 186 Q395 155 362 168 C305 182 342 276 306 317 Q290 333 260 341 Q291 307 282 245 Q268 271 255 285 Q225 187 309 127 Q272 138 247 163 C258 82 349 47 425 99 Q414 72 386 51Z',
@@ -193,17 +210,37 @@ function outlinePiece(painter,path,scale=1){
 function drawPiece(u,x,y,painter=ctx){
  painter.save();painter.translate(x,y);painter.fillStyle=u.ink;
  if(u.kind==='Dragon'){
-  outlinePiece(painter,dragonShape);
-  painter.fill(dragonShape);
-  dot(painter,21,-12,1.8,'#fff7e9');
-  painter.beginPath();painter.moveTo(-6,-21);painter.quadraticCurveTo(-3,-9,3,3);
-  painter.strokeStyle='#fff7e9';painter.lineWidth=1.4;painter.stroke();
+  painter.shadowBlur=0;
+  painter.shadowColor='transparent';
+  painter.scale(.135,.135);painter.translate(-301,-304);
+  outlinePiece(painter,dragonShape,.135);
+  painter.fill(dragonShape,'evenodd');
+  painter.fillStyle='#fff3d8';painter.strokeStyle='#fff3d8';
+  painter.lineWidth=9;painter.lineJoin='round';
+  painter.fill(dragonAccents);painter.stroke(dragonAccents);
  }else{
   painter.scale(.12,.12);painter.translate(-444,-340);
   outlinePiece(painter,helmetShape,.12);
   painter.fill(helmetShape,'evenodd');
  }
  painter.restore();
+ if(u.shield){
+  const [dx,dy]=u.shield;
+  drawShield(painter,x+dx*35,y+dy*35,u.ink);
+ }
+}
+function drawShield(painter,x,y,ink){
+ painter.save();painter.translate(x,y);painter.globalAlpha=1;
+ // Peaked top, curved sides and pointed base with the reference's inset border.
+ painter.beginPath();painter.moveTo(0,-15);painter.lineTo(13,-11);
+ painter.bezierCurveTo(12.5,4,9,12,0,15);
+ painter.bezierCurveTo(-9,12,-12.5,4,-13,-11);painter.closePath();
+ painter.fillStyle='#fff3d8';painter.fill();
+ painter.strokeStyle='#392f30';painter.lineWidth=1.3;painter.lineJoin='round';painter.stroke();
+ painter.beginPath();painter.moveTo(0,-12.3);painter.lineTo(10.6,-9.2);
+ painter.bezierCurveTo(10.1,3.8,7.2,10.2,0,12.2);
+ painter.bezierCurveTo(-7.2,10.2,-10.1,3.8,-10.6,-9.2);painter.closePath();
+ painter.fillStyle=ink;painter.fill();painter.restore();
 }
 function tileCenter(i){
  return {x:50+i%columns*100,y:50+Math.floor(i/columns)*100};
@@ -217,7 +254,7 @@ function piecePosition(unit){
 }
 function render(){
  const faction=side=>reserves[side].kind==='Knight'?'Knights':'Dragons';
- const labelText=winner===null?faction(turn)+' turn · '+(turn===0?'You':'Computer'):faction(winner)+' win';
+ const labelText=winner===null?'Round '+(completedRounds()+1)+' - '+faction(turn)+' turn - '+(turn===0?'You':'Computer'):winner==='draw'?'Draw':faction(winner)+' win';
  const knights=units.filter(unit=>unit.kind==='Knight').length;
  const countLabel=el('piece-count'),counts='Knights '+knights+' · Dragons '+(units.length-knights);
  if(countLabel.textContent!==counts)countLabel.textContent=counts;
@@ -278,12 +315,26 @@ function render(){
   drawPiece(unit,p.x,p.y);ctx.restore();
  }
 
+ // Draw danger over terrain and pieces so the warning visibly dims the whole ring.
+ const cloudDrift=landscapeMotion.matches?0:(performance.now()*.006)%boardWidth;
+ for(let i=0;i<cells;i++){
+  const closed=!playable(i),warning=ringWarning()&&ringOf(i)===collapsedRings;
+  if(!closed&&!warning)continue;
+  ctx.save();ctx.globalAlpha=closed?.78:.34;
+  const x=i%columns*100,y=Math.floor(i/columns)*100;
+  const sourceX=(x-cloudDrift+boardWidth)%boardWidth;
+  const firstWidth=Math.min(100,boardWidth-sourceX);
+  ctx.drawImage(cloudTiles,sourceX,y,firstWidth,100,x,y,firstWidth,100);
+  if(firstWidth<100)ctx.drawImage(cloudTiles,0,y,100-firstWidth,100,x+firstWidth,y,100-firstWidth,100);
+  ctx.restore();
+ }
+
  for(const effect of feedback){
   const t=clamp((performance.now()-effect.start)/900,0,1);
   const p=effect.target&&units.includes(effect.target)?piecePosition(effect.target):tileCenter(effect.at);
   ctx.save();ctx.globalAlpha=Math.min(1,(1-t)*2.5);
   ctx.font='bold 27px system-ui';ctx.textAlign='center';ctx.lineJoin='round';ctx.lineWidth=5;
-  const label=effect.hit?'Hit':'Miss',y=Math.max(25,p.y-25-t*25);
+  const label=effect.label||(effect.hit?'Hit':'Miss'),y=Math.max(25,p.y-25-t*25);
   ctx.strokeStyle='#33282a';ctx.fillStyle=effect.hit?'#ffe7a9':'#ffffff';
   ctx.strokeText(label,p.x,y);ctx.fillText(label,p.x,y);ctx.restore();
  }
@@ -291,10 +342,14 @@ function render(){
 function tick(){
  if(document.hidden)return;
  const now=performance.now();
+ if(winner===null&&turn===0&&!animations.size&&!units.some(u=>u.side===0&&moves(u).length)){
+  log('No legal moves','Your turn is skipped.');endTurn();
+ }
  if(winner===null&&turn===1&&!animations.size&&now>=aiThinkAt){
   if(preview){
    const {unit,at}=preview;
-   preview=null;act(unit,at);
+   preview=null;
+   act(unit,at);
   }else{
    const best=computer();
    if(best){
@@ -332,7 +387,8 @@ board.onpointerdown=e=>{
  pointers.set(e.pointerId,p);
 };
 board.onpointermove=e=>{
- const old=pointers.get(e.pointerId);if(!old)return;
+ const old=pointers.get(e.pointerId);
+ if(!old)return;
  const p=point(e),other=[...pointers].find(([id])=>id!==e.pointerId)?.[1];
  if(other){
   const d=distance(old,other);

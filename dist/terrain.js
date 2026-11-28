@@ -38,6 +38,37 @@ function makeTerrainAtlas(grass,columns,ranks){
  return atlas;
 }
 
+// Horizontally seamless cloud field for continuous rightward drift.
+function makeCloudAtlas(columns,ranks){
+ const atlas=document.createElement('canvas');
+ atlas.width=columns*100;atlas.height=ranks*100;
+ const g=atlas.getContext('2d');
+ let seed=91837;
+ const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
+ g.fillStyle='#281536';g.fillRect(0,0,atlas.width,atlas.height);
+ for(const [count,size,opacity] of [[100,160,.42],[230,65,.28],[430,24,.14]]){
+  for(let i=0;i<count;i++){
+   const x=random()*atlas.width,y=random()*atlas.height,r=size*(.5+random());
+   const light=random()>.42,color=light?'174,88,217':'8,3,20';
+   const stretch=.55+random()*.4;
+   for(const wrap of [-atlas.width,0,atlas.width]){
+    if(x+wrap+r<0||x+wrap-r>atlas.width)continue;
+    g.save();g.translate(x+wrap,y);g.scale(1,stretch);
+    const mist=g.createRadialGradient(0,0,0,0,0,r);
+    mist.addColorStop(0,'rgba('+color+','+opacity+')');
+    mist.addColorStop(.45,'rgba('+color+','+opacity*.65+')');
+    mist.addColorStop(1,'rgba('+color+',0)');
+    g.fillStyle=mist;g.fillRect(-r,-r,r*2,r*2);g.restore();
+   }
+  }
+ }
+ for(let i=0;i<atlas.width*atlas.height/12;i++){
+  g.fillStyle=random()>.5?'rgba(217,156,246,.065)':'rgba(6,2,15,.09)';
+  g.fillRect(random()*atlas.width,random()*atlas.height,1,1);
+ }
+ return atlas;
+}
+
 // Sample the static detail and animate cloud banks and smoke in board coordinates.
 function createLandscape(canvas,grass,stone){
  const gl=canvas.getContext('webgl',{alpha:true,depth:false,antialias:false});
